@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bomberman-Style Game</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #1a202c;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            color: #e2e8f0;
+            overflow: hidden;
+        }
+        canvas {
+            background-color: #000;
+            border: 4px solid #4a5568;
+            border-radius: 12px;
+            box-shadow: 0 0 20px rgba(0, 255, 255, 0.5);
+            display: block;
+            margin-bottom: 20px;
+        }
+        .game-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            background-color: #2d3748;
+            border-radius: 16px;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+        }
+        .game-info {
+            display: flex;
+            justify-content: space-between;
+            width: 100%;
+            max-width: 600px;
+            margin-bottom: 15px;
+            font-size: 1.25rem;
+            font-weight: bold;
+            color: #a0aec0;
+        }
+        .controls {
+            display: flex;
+            gap: 15px;
+            margin-top: 20px;
+        }
+        .btn {
+            background-color: #4299e1;
+            color: white;
+            padding: 12px 25px;
+            border-radius: 8px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.2s ease-in-out;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.2);
+            border: none;
+            outline: none;
+        }
+        .btn:hover {
+            background-color: #3182ce;
+            transform: translateY(-2px);
+            box-shadow: 0 6px 10px rgba(0, 0, 0, 0.3);
+        }
+        .btn:active {
+            transform: translateY(0);
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+        }
+        .game-message {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background-color: rgba(0, 0, 0, 0.8);
+            padding: 30px 50px;
+            border-radius: 15px;
+            text-align: center;
+            font-size: 2.5rem;
+            font-weight: bold;
+            color: #ff0000;
+            border: 3px solid #ff0000;
+            box-shadow: 0 0 30px rgba(255, 0, 0, 0.7);
+            z-index: 100;
+            display: none;
+            flex-direction: column;
+            gap: 15px;
+            align-items: center;
+        }
+        .game-message.show {
+            display: flex;
+        }
+        .game-message .score-display {
+            font-size: 1.8rem;
+            color: #fff;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <div class="game-info">
+            <span>Score: <span id="scoreDisplay">0</span></span>
+            <span>Bombs: <span id="bombCountDisplay">1</span></span>
+            <span>Flame: <span id="flameRangeDisplay">1</span></span>
+            <span>Speed: <span id="speedDisplay">1</span></span>
+        </div>
+        <canvas id="gameCanvas"></canvas>
+        <div class="controls">
+            <button id="restartButton" class="btn">Restart Game</button>
+        </div>
+    </div>
+
+    <div id="gameOverMessage" class="game-message">
+        Game Over!
+        <span class="score-display">Final Score: <span id="finalScore">0</span></span>
+        <button id="restartGameMessageButton" class="btn">Play Again</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const bombCountDisplay = document.getElementById('bombCountDisplay');
+        const flameRangeDisplay = document.getElementById('flameRangeDisplay');
+        const speedDisplay = document.getElementById('speedDisplay');
+        const restartButton = document.getElementById('restartButton');
+        const gameOverMessage = document.getElementById('gameOverMessage');
+        const finalScoreDisplay = document.getElementById('finalScore');
+        const restartGameMessageButton = document.getElementById('restartGameMessageButton');
+
+        const TILE_SIZE = 40;
+        const MAP_ROWS = 15;
+        const MAP_COLS = 15;
+        canvas.width = MAP_COLS * TILE_SIZE;
+        canvas.height = MAP_ROWS * TILE_SIZE;
+
+        const BOMB_TIMER = 2000;
+        const EXPLOSION_DURATION = 500;
+        const PLAYER_SPEED = 2;
+        const ENEMY_SPEED = 1;
+        const POWER_UP_CHANCE = 0.3;
+
+        const TILE_EMPTY = 0;
+        const TILE_UNBREAKABLE = 1;
+        const TILE_BREAKABLE = 2;
+        const TILE_PLAYER = 3;
+        const TILE_ENEMY = 4;
+        const TILE_BOMB = 5;
+        const TILE_EXPLOSION = 6;
+        const TILE_POWERUP_SPEED = 7;
+        const TILE_POWERUP_FLAME = 8;
+        const TILE_POWERUP_BOMB = 9;
+
+        let map = [];
+        let player = {};
+        let enemies = [];
+        let bombs = [];
+        let explosions = [];
+        let powerUps = [];
+        let score = 0;
+        let gameOver = false;
+        let gameStarted = false;
+        let keys = {};
+        let lastUpdateTime = 0;
+
+        function initGame() {
+            score = 0;
+            gameOver = false;
+            gameStarted = true;
+            keys = {};
+            bombs = [];
+            explosions = [];
+            powerUps = [];
+
+            player = {
+                x: TILE_SIZE + TILE_SIZE / 2,
+                y: TILE_SIZE + TILE_SIZE / 2,
+                dx: 0,
+                dy: 0,
+                speed: PLAYER_SPEED,
+                maxBombs: 1,
+                currentBombs: 0,
+                flameRange: 1,
+                alive: true,
+                powerUpSpeedMultiplier: 1,
+                powerUpFlameMultiplier: 1,
+                powerUpBombMultiplier: 1
+            };
+
+            map = Array(MAP_ROWS).fill(0).map(() => Array(MAP_COLS).fill(TILE_EMPTY));
+
+            for (let r = 0; r < MAP_ROWS; r++) {
+                for (let c = 0; c < MAP_COLS; c++) {
+                    if (r === 0 || r === MAP_ROWS - 1 || c === 0 || c === MAP_COLS - 1) {
+                        map[r][c] = TILE_UNBREAKABLE;
+                    } else if (r % 2 === 0 && c % 2 === 0) {
+                        map[r][c] = TILE_UNBREAKABLE;
+                    } else {
+                        map[r][c] = TILE_EMPTY;
+                    }
+                }
+            }
+
+            for (let r = 1; r < MAP_ROWS - 1; r++) {
+                for (let c = 1; c < MAP_COLS - 1; c++) {
+                    if (map[r][c] === TILE_EMPTY) {
+                        if (!((r === 1 && c === 1) || (r === 1 && c === 2) || (r === 2 && c === 1))) {
+                            if (Math.random() < 0.6) {
+                                map[r][c] = TILE_BREAKABLE;
+                            }
+                        }
+                    }
+                }
+            }
+
+            enemies = [];
+            for (let i = 0; i < 3; i++) {
+                let ex, ey;
+                do {
+                    ex = Math.floor(Math.random() * (MAP_COLS - 2)) + 1;
+                    ey = Math.floor(Math.random() * (MAP_ROWS - 2)) + 1;
+                } while (map[ey][ex] !== TILE_EMPTY || (Math.abs(ex * TILE_SIZE - player.x) < TILE_SIZE * 3 && Math.abs(ey * TILE_SIZE - player.y) < TILE_SIZE * 3));
+
+                enemies.push({
+                    x: ex * TILE_SIZE + TILE_SIZE / 2,
+                    y: ey * TILE_SIZE + TILE_SIZE / 2,
+                    dx: 0,
+                    dy: 0,
+                    speed: ENEMY_SPEED,
+                    direction: Math.floor(Math.random() * 4),
+                    alive: true
+                });
+            }
+
+            gameOverMessage.classList.remove('show');
+            updateUI();
+        }
+
+        function updateUI() {
+            scoreDisplay.textContent = score;
+            bombCountDisplay.textContent = player.maxBombs - player.currentBombs;
+            flameRangeDisplay.textContent = player.flameRange;
+            speedDisplay.textContent = player.powerUpSpeedMultiplier;
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            for (let r = 0; r < MAP_ROWS; r++) {
+                for (let c = 0; c < MAP_COLS; c++) {
+                    const x = c * TILE_SIZE;
+                    const y = r * TILE_SIZE;
+
+                    switch (map[r][c]) {
+                        case TILE_UNBREAKABLE:
+                            ctx.fillStyle = '#4a5568';
+                            ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+                            break;
+                        case TILE_BREAKABLE:
+                            ctx.fillStyle = '#8b4513';
+                            ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+                            ctx.strokeStyle = '#654321';
+                            ctx.lineWidth = 2;
+                            ctx.strokeRect(x, y, TILE_SIZE, TILE_SIZE);
+                            break;
+                    }
+                }
+            }
+
+            powerUps.forEach(pu => {
+                if (pu.active) {
+                    const x = pu.x * TILE_SIZE;
+                    const y = pu.y * TILE_SIZE;
+                    ctx.fillStyle = pu.type === TILE_POWERUP_SPEED ? '#00ff00' :
+                                    pu.type === TILE_POWERUP_FLAME ? '#ff00ff' :
+                                    '#ffff00';
+                    ctx.beginPath();
+                    ctx.arc(x + TILE_SIZE / 2, y + TILE_SIZE / 2, TILE_SIZE / 3, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.strokeStyle = '#fff';
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                }
+            });
+
+            bombs.forEach(bomb => {
+                const x = bomb.x * TILE_SIZE;
+                const y = bomb.y * TILE_SIZE;
+                ctx.fillStyle = '#ff0000';
+                ctx.beginPath();
+                ctx.arc(x + TILE_SIZE / 2, y + TILE_SIZE / 2, TILE_SIZE / 2.5, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = '#000';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+            });
+
+            explosions.forEach(exp => {
+                const x = exp.x * TILE_SIZE;
+                const y = exp.y * TILE_SIZE;
+                ctx.fillStyle = 'rgba(255, 165, 0, 0.7)';
+                ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+            });
+
+            enemies.forEach(enemy => {
+                if (enemy.alive) {
+                    ctx.fillStyle = '#00f';
+                    ctx.beginPath();
+                    ctx.arc(enemy.x, enemy.y, TILE_SIZE / 2.5, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.strokeStyle = '#fff';
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                }
+            });
+
+            if (player.alive) {
+                ctx.fillStyle = '#0f0';
+                ctx.beginPath();
+                ctx.arc(player.x, player.y, TILE_SIZE / 2.5, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = '#fff';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            }
+
+            if (gameOver) {
+                finalScoreDisplay.textContent = score;
+                gameOverMessage.classList.add('show');
+            }
+        }
+
+        function getTileAt(x, y) {
+            const col = Math.floor(x / TILE_SIZE);
+            const row = Math.floor(y / TILE_SIZE);
+            if (row >= 0 && row < MAP_ROWS && col >= 0 && col < MAP_COLS) {
+                return map[row][col];
+            }
+            return -1;
+        }
+
+        function isWalkable(col, row) {
+            if (row < 0 || row >= MAP_ROWS || col < 0 || col >= MAP_COLS) return false;
+            const tile = map[row][col];
+            return tile === TILE_EMPTY || tile >= TILE_POWERUP_SPEED;
+        }
+
+        function checkCollision(objX, objY, targetCol, targetRow) {
+            const targetX = targetCol * TILE_SIZE;
+            const targetY = targetRow * TILE_SIZE;
+            const objRadius = TILE_SIZE / 2.5;
+
+            return (
+                objX + objRadius > targetX &&
+                objX - objRadius < targetX + TILE_SIZE &&
+                objY + objRadius > targetY &&
+                objY - objRadius < targetY + TILE_SIZE
+            );
+        }
+
+        function update(deltaTime) {
+            if (gameOver) return;
+
+            player.dx = 0;
+            player.dy = 0;
+
+            if (keys['ArrowUp']) player.dy = -1;
+            if (keys['ArrowDown']) player.dy = 1;
+            if (keys['ArrowLeft']) player.dx = -1;
+            if (keys['ArrowRight']) player.dx = 1;
+
+            const currentSpeed = player.speed * player.powerUpSpeedMultiplier;
+            const nextPlayerX = player.x + player.dx * currentSpeed;
+            const nextPlayerY = player.y + player.dy * currentSpeed;
+
+            const playerCol = Math.floor(player.x / TILE_SIZE);
+            const playerRow = Math.floor(player.y / TILE_SIZE);
+
+            const nextPlayerCol = Math.floor(nextPlayerX / TILE_SIZE);
+            const nextPlayerRow = Math.floor(nextPlayerY / TILE_SIZE);
+
+            let canMoveX = true;
+            let canMoveY = true;
+
+            const checkPlayerCollision = (targetX, targetY) => {
+                const targetCol = Math.floor(targetX / TILE_SIZE);
+                const targetRow = Math.floor(targetY / TILE_SIZE);
+                const tile = getTileAt(targetX, targetY);
+                return tile === TILE_UNBREAKABLE || tile === TILE_BREAKABLE || tile === TILE_BOMB;
+            };
+
+            if (player.dx !== 0) {
+                const checkX = player.dx > 0 ? nextPlayerX + TILE_SIZE / 2.5 : nextPlayerX - TILE_SIZE / 2.5;
+                if (checkPlayerCollision(checkX, player.y - TILE_SIZE / 2.5 + 1) || checkPlayerCollision(checkX, player.y + TILE_SIZE / 2.5 - 1)) {
+                    canMoveX = false;
+                }
+            }
+            if (player.dy !== 0) {
+                const checkY = player.dy > 0 ? nextPlayerY + TILE_SIZE / 2.5 : nextPlayerY - TILE_SIZE / 2.5;
+                if (checkPlayerCollision(player.x - TILE_SIZE / 2.5 + 1, checkY) || checkPlayerCollision(player.x + TILE_SIZE / 2.5 - 1, checkY)) {
+                    canMoveY = false;
+                }
+            }
+
+            if (canMoveX) player.x = nextPlayerX;
+            if (canMoveY) player.y = nextPlayerY;
+
+            player.x = Math.max(TILE_SIZE / 2, Math.min(canvas.width - TILE_SIZE / 2, player.x));
+            player.y = Math.max(TILE_SIZE / 2, Math.min(canvas.height - TILE_SIZE / 2, player.y));
+
+            powerUps.forEach(pu => {
+                if (pu.active && checkCollision(player.x, player.y, pu.x, pu.y)) {
+                    pu.active = false;
+                    score += 10;
+                    if (pu.type === TILE_POWERUP_SPEED) {
+                        player.powerUpSpeedMultiplier += 0.5;
+                    } else if (pu.type === TILE_POWERUP_FLAME) {
+                        player.flameRange += 1;
+                    } else if (pu.type === TILE_POWERUP_BOMB) {
+                        player.maxBombs += 1;
+                    }
+                    updateUI();
+                }
+            });
+
+            bombs.forEach(bomb => {
+                bomb.timer -= deltaTime;
+                if (bomb.timer <= 0) {
+                    triggerExplosion(bomb.x, bomb.y, bomb.flameRange);
+                    player.currentBombs--;
+                    updateUI();
+                    bomb.active = false;
+                }
+            });
+            bombs = bombs.filter(bomb => bomb.active);
+
+            explosions.forEach(exp => {
+                exp.timer -= deltaTime;
+                if (exp.timer <= 0) {
+                    exp.active = false;
+                }
+            });
+            explosions = explosions.filter(exp => exp.active);
+
+            enemies.forEach(enemy => {
+                if (!enemy.alive) return;
+
+                const enemyCol = Math.floor(enemy.x / TILE_SIZE);
+                const enemyRow = Math.floor(enemy.y / TILE_SIZE);
+
+                let moved = false;
+                let attempts = 0;
+                while (!moved && attempts < 4) {
+                    let nextEnemyX = enemy.x;
+                    let nextEnemyY = enemy.y;
+                    let targetCol = enemyCol;
+                    let targetRow = enemyRow;
+
+                    switch (enemy.direction) {
+                        case 0: // Up
+                            nextEnemyY -= enemy.speed;
+                            targetRow = Math.floor((enemy.y - TILE_SIZE / 2.5) / TILE_SIZE);
+                            break;
+                        case 1: // Down
+                            nextEnemyY += enemy.speed;
+                            targetRow = Math.floor((enemy.y + TILE_SIZE / 2.5) / TILE_SIZE);
+                            break;
+                        case 2: // Left
+                            nextEnemyX -= enemy.speed;
+                            targetCol = Math.floor((enemy.x - TILE_SIZE / 2.5) / TILE_SIZE);
+                            break;
+                        case 3: // Right
+                            nextEnemyX += enemy.speed;
+                            targetCol = Math.floor((enemy.x + TILE_SIZE / 2.5) / TILE_SIZE);
+                            break;
+                    }
+
+                    const nextTile = getTileAt(nextEnemyX, nextEnemyY);
+                    const bombAtNextTile = bombs.some(b => Math.floor(b.x) === targetCol && Math.floor(b.y) === targetRow);
+
+                    if (isWalkable(targetCol, targetRow) && !bombAtNextTile) {
+                        enemy.x = nextEnemyX;
+                        enemy.y = nextEnemyY;
+                        moved = true;
+                    } else {
+                        enemy.direction = Math.floor(Math.random() * 4);
+                        attempts++;
+                    }
+                }
+
+                if (Math.random() < 0.01) { // Randomly change direction
+                    enemy.direction = Math.floor(Math.random() * 4);
+                }
+
+                if (player.alive && checkCollision(player.x, player.y, enemyCol, enemyRow)) {
+                    endGame();
+                }
+            });
+
+            explosions.forEach(exp => {
+                const expCol = exp.x;
+                const expRow = exp.y;
+
+                if (player.alive && checkCollision(player.x, player.y, expCol, expRow)) {
+                    endGame();
+                }
+
+                enemies.forEach(enemy => {
+                    if (enemy.alive && checkCollision(enemy.x, enemy.y, expCol, expRow)) {
+                        enemy.alive = false;
+                        score += 50;
+                        updateUI();
+                    }
+                });
+            });
+        }
+
+        function triggerExplosion(bombCol, bombRow, flameRange) {
+            const affectedTiles = [{ x: bombCol, y: bombRow }];
+            map[bombRow][bombCol] = TILE_EMPTY;
+
+            for (let i = 1; i <= flameRange; i++) {
+                // Right
+                let c = bombCol + i;
+                if (c < MAP_COLS) {
+                    if (map[bombRow][c] === TILE_UNBREAKABLE) break;
+                    affectedTiles.push({ x: c, y: bombRow });
+                    if (map[bombRow][c] === TILE_BREAKABLE) {
+                        map[bombRow][c] = TILE_EMPTY;
+                        score += 10;
+                        if (Math.random() < POWER_UP_CHANCE) {
+                            spawnPowerUp(c, bombRow);
+                        }
+                        break;
+                    }
+                }
+            }
+            for (let i = 1; i <= flameRange; i++) {
+                // Left
+                let c = bombCol - i;
+                if (c >= 0) {
+                    if (map[bombRow][c] === TILE_UNBREAKABLE) break;
+                    affectedTiles.push({ x: c, y: bombRow });
+                    if (map[bombRow][c] === TILE_BREAKABLE) {
+                        map[bombRow][c] = TILE_EMPTY;
+                        score += 10;
+                        if (Math.random() < POWER_UP_CHANCE) {
+                            spawnPowerUp(c, bombRow);
+                        }
+                        break;
+                    }
+                }
+            }
+            for (let i = 1; i <= flameRange; i++) {
+                // Down
+                let r = bombRow + i;
+                if (r < MAP_ROWS) {
+                    if (map[r][bombCol] === TILE_UNBREAKABLE) break;
+                    affectedTiles.push({ x: bombCol, y: r });
+                    if (map[r][bombCol] === TILE_BREAKABLE) {
+                        map[r][bombCol] = TILE_EMPTY;
+                        score += 10;
+                        if (Math.random() < POWER_UP_CHANCE) {
+                            spawnPowerUp(bombCol, r);
+                        }
+                        break;
+                    }
+                }
+            }
+            for (let i = 1; i <= flameRange; i++) {
+                // Up
+                let r = bombRow - i;
+                if (r >= 0) {
+                    if (map[r][bombCol] === TILE_UNBREAKABLE) break;
+                    affectedTiles.push({ x: bombCol, y: r });
+                    if (map[r][bombCol] === TILE_BREAKABLE) {
+                        map[r][bombCol] = TILE_EMPTY;
+                        score += 10;
+                        if (Math.random() < POWER_UP_CHANCE) {
+                            spawnPowerUp(bombCol, r);
+                        }
+                        break;
+                    }
+                }
+            }
+
+            affectedTiles.forEach(tile => {
+                explosions.push({ x: tile.x, y: tile.y, timer: EXPLOSION_DURATION, active: true });
+            });
+            updateUI();
+        }
+
+        function spawnPowerUp(col, row) {
+            const rand = Math.random();
+            let type;
+            if (rand < 0.33) {
+                type = TILE_POWERUP_SPEED;
+            } else if (rand < 0.66) {
+                type = TILE_POWERUP_FLAME;
+            } else {
+                type = TILE_POWERUP_BOMB;
+            }
+            powerUps.push({ x: col, y: row, type: type, active: true });
+        }
+
+        function endGame() {
+            gameOver = true;
+            player.alive = false;
+            updateUI();
+        }
+
+        function gameLoop(currentTime) {
+            const deltaTime = currentTime - lastUpdateTime;
+            lastUpdateTime = currentTime;
+
+            if (!gameOver) {
+                update(deltaTime);
+            }
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        window.addEventListener('keydown', (e) => {
+            keys[e.key] = true;
+            if (e.key === ' ' && player.alive) {
+                const bombCol = Math.round(player.x / TILE_SIZE - 0.5);
+                const bombRow = Math.round(player.y / TILE_SIZE - 0.5);
+
+                if (player.currentBombs < player.maxBombs && getTileAt(bombCol * TILE_SIZE + TILE_SIZE/2, bombRow * TILE_SIZE + TILE_SIZE/2) !== TILE_BOMB) {
+                    bombs.push({
+                        x: bombCol,
+                        y: bombRow,
+                        timer: BOMB_TIMER,
+                        flameRange: player.flameRange,
+                        active: true
+                    });
+                    player.currentBombs++;
+                    updateUI();
+                }
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            keys[e.key] = false;
+        });
+
+        restartButton.addEventListener('click', initGame);
+        restartGameMessageButton.addEventListener('click', initGame);
+
+        window.onload = function() {
+            initGame();
+            requestAnimationFrame(gameLoop);
+        };
+    </script>
+</body>
+</html>
